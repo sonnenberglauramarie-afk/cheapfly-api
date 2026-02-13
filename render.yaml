@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: cheapfly-api
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT
+    envVars:
+      - key: AMADEUS_API_KEY
+        value: GDKXn6AOpAGNzjtGX0ISr5G8CXKi9NwK
+      - key: AMADEUS_API_SECRET
+        value: GwHQoH9TkPfcTzwz
+      - key: PYTHON_VERSION
+        value: "3.11"
