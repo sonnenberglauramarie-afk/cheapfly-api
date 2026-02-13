@@ -92,6 +92,64 @@ class AmadeusClient:
             print(f"[Amadeus] Flight search error: {e}")
             return None
 
+    def search_weekend_trips(self, origin, departure_date, return_date, destinations=None):
+        """Search cheapest weekend round-trips by querying multiple popular destinations."""
+        import concurrent.futures
+
+        if not destinations:
+            # Top European weekend destinations from German airports
+            destinations = [
+                "BCN", "MAD", "PMI", "AGP", "LHR", "STN", "FCO", "MXP",
+                "CDG", "AMS", "IST", "AYT", "ATH", "LIS", "VIE", "CPH",
+                "BUD", "PRG", "WAW", "KRK", "DUB", "BRU", "HER", "NAP",
+                "ARN", "RAK", "SPU", "DBV", "SOF", "EDI", "VLC", "OPO",
+            ]
+
+        headers = self._headers()
+        if not headers:
+            return None
+
+        results = []
+
+        def _search_one(dest):
+            try:
+                params = {
+                    "originLocationCode": origin,
+                    "destinationLocationCode": dest,
+                    "departureDate": departure_date,
+                    "returnDate": return_date,
+                    "adults": 1,
+                    "max": 1,
+                    "currencyCode": "EUR",
+                }
+                resp = requests.get(
+                    f"{self.BASE_URL}/v2/shopping/flight-offers",
+                    headers=headers, params=params, timeout=10
+                )
+                if resp.status_code == 200:
+                    data = resp.json().get("data", [])
+                    if data:
+                        price = float(data[0]["price"]["total"])
+                        # Get airline from first segment
+                        segs = data[0].get("itineraries", [{}])[0].get("segments", [])
+                        carrier = segs[0]["carrierCode"] if segs else "??"
+                        return {"dest": dest, "price": round(price), "carrier": carrier}
+            except Exception as e:
+                print(f"[Amadeus] Weekend {origin}->{dest}: {e}")
+            return None
+
+        # Parallel requests (max 8 at a time to respect rate limits)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
+            futures = {executor.submit(_search_one, d): d for d in destinations}
+            for future in concurrent.futures.as_completed(futures, timeout=20):
+                r = future.result()
+                if r:
+                    results.append(r)
+
+        results.sort(key=lambda x: x["price"])
+        print(f"[Amadeus] Weekend: {len(results)} destinations found from {origin}")
+        return results
+
     def _search_inspiration(self, origin, date, headers, max_results=20):
         """Search cheapest destinations from an origin (Flight Inspiration)."""
         params = {

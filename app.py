@@ -351,9 +351,98 @@ def flights_calendar():
 @app.route("/api/flights/weekend")
 def flights_weekend():
     airport = request.args.get("from", "BER").upper().strip()
-    weeks = min(int(request.args.get("weeks", 4)), 8)
-    trips = get_mock_weekends(airport, weeks)
-    return jsonify({"trips": trips, "airport": airport, "weeks": weeks, "source": "mock"})
+    weeks = min(int(request.args.get("weeks", 6)), 12)
+
+    # Build list of upcoming weekends (Fri-Sun)
+    now = datetime.now()
+    days_until_fri = (4 - now.weekday()) % 7
+    if days_until_fri == 0 and now.hour >= 12:
+        days_until_fri = 7
+    next_fri = now + timedelta(days=days_until_fri)
+
+    CITY_NAMES = {
+        "BCN": "Barcelona", "MAD": "Madrid", "PMI": "Palma de Mallorca", "AGP": "Málaga",
+        "ALC": "Alicante", "TFS": "Teneriffa", "LPA": "Gran Canaria",
+        "LHR": "London", "STN": "London", "LGW": "London",
+        "FCO": "Rom", "MXP": "Mailand", "NAP": "Neapel", "VCE": "Venedig",
+        "CDG": "Paris", "ORY": "Paris", "AMS": "Amsterdam",
+        "IST": "Istanbul", "AYT": "Antalya", "ATH": "Athen",
+        "LIS": "Lissabon", "OPO": "Porto", "VIE": "Wien",
+        "CPH": "Kopenhagen", "ARN": "Stockholm", "OSL": "Oslo",
+        "HEL": "Helsinki", "DUB": "Dublin", "WAW": "Warschau",
+        "KRK": "Krakau", "BUD": "Budapest", "PRG": "Prag",
+        "BRU": "Brüssel", "ZRH": "Zürich", "SPU": "Split",
+        "DBV": "Dubrovnik", "RAK": "Marrakesch", "HRG": "Hurghada",
+        "HER": "Heraklion", "RHO": "Rhodos", "SOF": "Sofia",
+        "EDI": "Edinburgh", "VLC": "Valencia", "OPO": "Porto",
+    }
+    COUNTRY_FLAGS = {
+        "BCN": "🇪🇸", "MAD": "🇪🇸", "PMI": "🇪🇸", "AGP": "🇪🇸", "ALC": "🇪🇸",
+        "TFS": "🇪🇸", "LPA": "🇪🇸", "SVQ": "🇪🇸", "VLC": "🇪🇸",
+        "LHR": "🇬🇧", "STN": "🇬🇧", "LGW": "🇬🇧", "EDI": "🇬🇧", "MAN": "🇬🇧",
+        "FCO": "🇮🇹", "MXP": "🇮🇹", "NAP": "🇮🇹", "VCE": "🇮🇹",
+        "CDG": "🇫🇷", "ORY": "🇫🇷", "AMS": "🇳🇱", "IST": "🇹🇷", "AYT": "🇹🇷",
+        "ATH": "🇬🇷", "HER": "🇬🇷", "RHO": "🇬🇷",
+        "LIS": "🇵🇹", "OPO": "🇵🇹", "VIE": "🇦🇹", "CPH": "🇩🇰",
+        "ARN": "🇸🇪", "OSL": "🇳🇴", "HEL": "🇫🇮", "DUB": "🇮🇪",
+        "WAW": "🇵🇱", "KRK": "🇵🇱", "BUD": "🇭🇺", "PRG": "🇨🇿",
+        "BRU": "🇧🇪", "ZRH": "🇨🇭", "SPU": "🇭🇷", "DBV": "🇭🇷",
+        "RAK": "🇲🇦", "HRG": "🇪🇬", "SOF": "🇧🇬",
+    }
+    AIRLINE_NAMES = {
+        "FR": "Ryanair", "U2": "easyJet", "EW": "Eurowings", "W6": "Wizz Air",
+        "LH": "Lufthansa", "DE": "Condor", "TK": "Turkish Airlines",
+        "KL": "KLM", "AF": "Air France", "BA": "British Airways",
+        "VY": "Vueling", "TP": "TAP Portugal", "SK": "SAS", "A3": "Aegean",
+        "OS": "Austrian Airlines", "AZ": "ITA Airways", "X3": "TUI fly",
+        "PC": "Pegasus", "DY": "Norwegian", "D8": "Norwegian", "DI": "Norwegian",
+        "LO": "LOT", "XQ": "SunExpress", "GQ": "Sky Express",
+        "QR": "Qatar Airways", "EK": "Emirates", "LX": "Swiss",
+        "IB": "Iberia", "UX": "Air Europa", "SN": "Brussels Airlines",
+        "OU": "Croatia Airlines", "OK": "Czech Airlines", "BT": "airBaltic",
+        "PS": "Ukraine Intl.", "RO": "TAROM", "FB": "Bulgaria Air",
+        "HV": "Transavia", "TO": "Transavia France", "LS": "Jet2",
+        "W4": "Wizz Air Malta", "W9": "Wizz Air UK", "QS": "Smartwings",
+        "XR": "Corendon Europe", "XC": "Corendon Dutch",
+        "EI": "Aer Lingus", "AY": "Finnair", "BJ": "Nouvelair",
+    }
+
+    source = "mock"
+    all_trips = []
+
+    if amadeus.is_configured:
+        fri = next_fri
+        sun = fri + timedelta(days=2)
+        results = amadeus.search_weekend_trips(
+            origin=airport,
+            departure_date=fri.strftime("%Y-%m-%d"),
+            return_date=sun.strftime("%Y-%m-%d"),
+        )
+        if results:
+            source = "live"
+            for r in results[:15]:
+                code = r["dest"]
+                city = CITY_NAMES.get(code, code)
+                flag = COUNTRY_FLAGS.get(code, "✈️")
+                airline = AIRLINE_NAMES.get(r.get("carrier", ""), r.get("carrier", "Verschiedene"))
+                all_trips.append({
+                    "destination": city, "destination_code": code,
+                    "flag": flag,
+                    "friday": fri.strftime("%Y-%m-%d"),
+                    "sunday": sun.strftime("%Y-%m-%d"),
+                    "friday_display": fri.strftime("%d.%m."),
+                    "sunday_display": sun.strftime("%d.%m."),
+                    "total_price": r["price"],
+                    "currency": "EUR",
+                    "outbound_airline": airline,
+                    "return_airline": airline,
+                    "booking_url": f"https://www.google.com/travel/flights?q=flights+{airport}+to+{code}+{fri.strftime('%Y-%m-%d')}+to+{sun.strftime('%Y-%m-%d')}"
+                })
+
+    if not all_trips:
+        all_trips = get_mock_weekends(airport, weeks)
+
+    return jsonify({"trips": all_trips, "airport": airport, "weeks": weeks, "source": source})
 
 
 @app.route("/api/airports")
